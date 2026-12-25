@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Терминал</title>
+<style>
+html,body{margin:0;height:100%;background:#0c0c0c;color:#ccc;font:14px/1.45 Consolas,"Cascadia Mono",monospace}
+#t{height:100%;overflow:auto;padding:10px 12px;box-sizing:border-box}
+#out div{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.45em}
+.err{color:#ff7b72}
+#line{display:flex;gap:8px}
+#ps{white-space:pre}
+#in{flex:1;min-width:0;background:none;border:0;outline:0;color:inherit;font:inherit;padding:0}
+</style>
+</head>
+<body>
+<div id="t"><div id="out"></div><div id="line"><span id="ps"></span><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus></div></div>
+<script>
+(function(){
+const $=id=>document.getElementById(id),t=$('t'),out=$('out'),inp=$('in');
+let os=null;
+try{if(parent!==window&&parent.eval('typeof apps!=="undefined"&&typeof toBin==="function"'))os=parent}catch(e){}
+let cwd=null,path='Рабочий стол',pos=0;
+const hist=[];
+
+/* выполняется внутри винды: работа с файлами и настройками */
+const system=function(cmd,a,raw,cwd){
+  const R={out:[],cwd:cwd};
+  const say=s=>R.out.push([s,0]),err=s=>R.out.push([s,1]);
+  const dirOf=id=>id===null?null:allNodes(items).find(n=>n.id===id&&(n.type==='folder'||n.type==='zip'))||null;
+  const list=d=>d?d.children:items;
+  const low=s=>String(s).trim().toLowerCase();
+  const findIn=(l,name)=>l.find(n=>low(n.name)===low(name))||(extOf(name)?null:l.find(n=>low(n.name)===low(name)+'.txt'))||null;
+  /* путь вида папка/подпапка/файл, .. и / */
+  const walk=p=>{
+    let d=dirOf(R.cwd),node=null;
+    p=String(p).replace(/\\/g,'/');
+    if(p[0]==='/')d=null;
+    const parts=p.split('/').filter(x=>x&&x!=='.');
+    for(let i=0;i<parts.length;i++){
+      if(parts[i]==='..'){const u=d?parentOf(d):'desk';d=u==='desk'||u==='bin'?null:u;node=null;continue}
+      node=findIn(list(d),parts[i]);
+      if(!node)return null;
+      if(node.type==='folder'||node.type==='zip')d=node;
+      else if(i<parts.length-1)return null;
+    }
+    return {node:node&&node!==d?node:d,dir:d};
+  };
+  const get=p=>{const w=p&&walk(p);if(!w||!w.node){err(p?'Не найдено: '+p:'Укажите имя');return null}return w.node};
+  const badName=v=>!v||/[<>:"\/\\|?*]/.test(v)||v==='.'||v==='..';
+  const stamp=()=>({c:Date.now(),m:Date.now(),a:null});
+  const changed=()=>{render();drawStart();updateTb();save()};
+  const add=(type,name)=>{
+    const d=dirOf(R.cwd);
+    if(!d&&deskFull()){err('На рабочем столе нет места');return null}
+    const n={id:++uid,type:type,name:freeName(name,type!=='folder',[]),children:[],content:'',ts:stamp()};
+    if(d)d.children.push(n);else{place(n,0,0);items.push(n)}
+    return n;
+  };
+  const put=(n,d)=>{if(d)into(n,d);else{detach(n);items.push(n);place(n,0,0)}};
+  const KIND={folder:'<ПАПКА>',zip:'<АРХИВ>',link:'<ЯРЛЫК>',txt:'текст',bat:'скрипт',bin:'<КОРЗИНА>',unknown:'файл'};
+  const text=a.join(' ');
+
+  if(!dirOf(R.cwd))R.cwd=null;
+  switch(cmd){
+  case 'dir':case 'ls':{
+    const w=text?walk(text):{node:dirOf(R.cwd)};
+    if(!w){err('Не найдено: '+text);break}
+    const l=list(w.node);
+    l.forEach(n=>say((KIND[n.type]||'файл').padEnd(11)+n.name));
+    say('Всего объектов: '+l.length);break}
+  case 'cd':{
+    if(!text){break}
+    const w=walk(text);
+    if(!w||(w.node&&w.node!==w.dir))err('Нет такой папки: '+text);
+    else R.cwd=w.dir?w.dir.id:null;
+    break}
+  case 'tree':{
+    const go=(l,pre)=>l.forEach((n,i)=>{const last=i===l.length-1;say(pre+(last?'└─ ':'├─ ')+n.name);if(n.type==='folder'||n.type==='zip')go(n.children,pre+(last?'   ':'│  '))});
+    say('.');go(list(dirOf(R.cwd)),'');break}
+  case 'mkdir':case 'md':
+    if(badName(text))err('Недопустимое имя');
+    else{const n=add('folder',text);if(n){say('Создана папка: '+n.name);changed()}}
+    break;
+  case 'touch':case 'new':{
+    if(badName(text)){err('Недопустимое имя');break}
+    const e=extOf(text),type=e?TYPEOFEXT[e]||'unknown':'txt';
+    const n=add(type,e?text:text+'.txt');if(n){say('Создан файл: '+n.name);changed()}
+    break}
+  case 'echo':{
+    const m=/^(.*?)\s*(>>?)\s*([^>]+)$/.exec(raw);
+    if(!m){say(raw);break}
+    let name=m[3].trim().replace(/^"(.*)"$/,'$1');
+    if(badName(name)){err('Недопустимое имя файла');break}
+    let n=findIn(list(dirOf(R.cwd)),name);
+    if(n&&n.type!=='txt'&&n.type!=='bat'){err('Это не текстовый файл: '+n.name);break}
+    if(!n){const e=extOf(name);if(e&&e!=='.txt'&&e!=='.bat'){err('Можно записывать только в .txt и .bat');break}n=add(e==='.bat'?'bat':'txt',e?name:name+'.txt')}
+    if(!n)break;
+    n.content=m[2]==='>>'&&n.content?n.content+'\n'+m[1]:m[1];n.ts.m=Date.now();say('Записано в '+n.name);changed();break}
+  case 'type':case 'cat':{
+    const n=get(text);if(!n)break;
+    if(n.type!=='txt'&&n.type!=='bat')err('Это не текстовый файл');
+    else{say(n.content||'(пусто)');n.ts.a=Date.now();save()}
+    break}
+  case 'ren':case 'rename':{
+    if(a.length!==2){err('Формат: ren "старое имя" "новое имя"');break}
+    const n=get(a[0]);if(!n)break;
+    if(n.type==='bin'||badName(a[1])){err('Так переименовать нельзя');break}
+    let v=a[1];
+    if(['txt','zip','bat','unknown'].includes(n.type)){const e=extOf(v);if(!e){if(n.type!=='unknown')v+=BASE[n.type][1]}else n.type=TYPEOFEXT[e]||'unknown'}
+    n.name=freeName(v,n.type!=='folder',[n]);n.ts.m=Date.now();say('Новое имя: '+n.name);changed();break}
+  case 'copy':case 'cp':case 'move':case 'mv':{
+    if(a.length!==2){err('Формат: '+cmd+' "что" "в какую папку"  (.. — выше, / — рабочий стол)');break}
+    const n=get(a[0]);if(!n)break;
+    const w=walk(a[1]);
+    if(!w||(w.node&&w.node!==w.dir)){err('Нет такой папки: '+a[1]);break}
+    if(n.type==='bin'||(w.dir&&!canDrop(n,w.dir))){err('Сюда нельзя');break}
+    if(cmd==='copy'||cmd==='cp'){
+      if(!w.dir&&deskFull()){err('На рабочем столе нет места');break}
+      const k=cloneNode(n);k.name=freeName(n.name,n.type!=='folder',[]);
+      if(w.dir)w.dir.children.push(k);else{place(k,0,0);items.push(k)}
+      say('Скопировано: '+k.name);
+    }else{
+      if(!w.dir&&deskFull()){err('На рабочем столе нет места');break}
+      put(n,w.dir);say('Перемещено: '+n.name);
+    }
+    changed();break}
+  case 'del':case 'rm':case 'rmdir':{
+    const n=get(text);if(!n)break;
+    if(n.type==='bin'){err('Корзину удалить нельзя');break}
+    toBin(n);say('В корзине: '+n.name);changed();break}
+  case 'bin':
+    if(!binItems.length)say('Корзина пуста');else binItems.forEach(n=>say(n.name));break;
+  case 'restore':{
+    const n=findIn(binItems,text);
+    if(!n)err('В корзине нет: '+text);
+    else if(deskFull())err('На рабочем столе нет места');
+    else{toDesk(n,n.oc||0,n.or||0);say('Восстановлено на рабочий стол: '+n.name);changed()}
+    break}
+  case 'emptybin':{
+    const c=binItems.length;binItems=[];
+    const b=items.find(n=>n.type==='bin');if(b&&b.children)b.children=[];
+    say('Удалено объектов: '+c);changed();break}
+  case 'apps':{
+    say('Программы: explorer, settings, loader, av, tm');
+    const l=htmlApps();say('Приложения: '+(l.length?'':'нет'));l.forEach(x=>say('  '+x.name));break}
+  case 'start':case 'open':{
+    if(!text){err('Укажите, что открыть');break}
+    const alias={taskmgr:'tm',control:'settings'},k=alias[low(text)]||low(text);
+    const p=APPS.find(x=>x.k===k||low(x.t)===k);
+    if(p){p.run();break}
+    const app=htmlApps().find(x=>low(x.name)===low(text));
+    if(app){openNode(app);break}
+    const n=get(text);if(n)openNode(n);
+    break}
+  case 'uninstall':{
+    const app=htmlApps().find(x=>low(x.name)===low(text));
+    if(!app)err('Нет такого приложения: '+text);
+    else{say('Удалено: '+app.name);uninstallApp(app.id);changed()}
+    break}
+  case 'whoami':say(getUserName());break;
+  case 'username':
+    if(!text)say(getUserName());else{setUserName(text);say('Имя пользователя: '+getUserName())}
+    break;
+  case 'accent':{
+    const C={blue:'#0067c0',red:'#c42b1c',green:'#0f7b0f',purple:'#8764b8',pink:'#e3008c',orange:'#ca5010'};
+    const v=low(text),col=Object.prototype.hasOwnProperty.call(C,v)?C[v]:v;
+    if(v==='reset'){setAccent('');say('Цвет сброшен')}
+    else if(/^#[0-9a-f]{6}$/.test(col)){setAccent(col);say('Цвет акцента: '+col)}
+    else err('accent blue|red|green|purple|pink|orange|#rrggbb|reset');
+    break}
+  case 'taskbar':
+    if(['top','bottom','left','right'].includes(low(text))){
+      if(getTbStyle()==='mac'&&(low(text)==='left'||low(text)==='right'))err('В стиле mac доступно только top и bottom');
+      else{setTbPos(low(text));save();say('Панель задач перемещена')}
+    }else err('taskbar top|bottom|left|right');
+    break;
+  case 'style':
+    if(low(text)==='win'||low(text)==='mac'){setTbStyle(low(text));save();say('Стиль изменён')}else err('style win|mac');
+    break;
+  case 'reboot':case 'shutdown':say('Перезагрузка…');doReboot(2);break;
+  }
+  return R;
+};
+const pathOf=function(id){
+  const n=id===null?null:allNodes(items).find(x=>x.id===id);
+  return n?nodePath(n).replace(/^Диск \/ (Рабочий стол \/ )?/,'Рабочий стол\\').replace(/ \/ /g,'\\'):'Рабочий стол';
+};
+const run=(fn,...a)=>os.eval('('+fn.toString()+')').apply(null,a);
+
+const HELP=`ФАЙЛЫ И ПАПКИ
+  dir, ls              список файлов
+  cd <папка>           перейти (cd .. — выше, cd / — в начало)
+  tree                 дерево папок
+  mkdir <имя>          создать папку
+  touch <имя>          создать файл
+  echo текст > файл    записать в файл (>> — дописать)
+  type <файл>          показать текст файла
+  ren "a" "b"          переименовать
+  copy "a" "папка"     копировать
+  move "a" "папка"     переместить
+  del <имя>            удалить в корзину
+  bin                  что в корзине
+  restore <имя>        восстановить
+  emptybin             очистить корзину
+ПРОГРАММЫ
+  apps                 список программ
+  start <имя>          открыть программу или файл
+  uninstall <имя>      удалить приложение
+СИСТЕМА
+  whoami               имя пользователя
+  username <имя>       сменить имя
+  accent <цвет>        цвет системы (red, green, #ff8800, reset)
+  taskbar <сторона>    top, bottom, left, right
+  style win|mac        стиль панели задач
+  reboot               перезагрузка
+ТЕРМИНАЛ
+  color <цвет>         цвет текста (green, yellow, white, reset)
+  calc <пример>        калькулятор: calc (2+3)*4
+  random <от> <до>     случайное число
+  date, time, ver      дата, время, версия
+  history              история команд
+  echo <текст>         вывести текст
+  cls, clear           очистить экран
+  exit                 закрыть терминал
+  help                 эта справка`;
+const SYS='dir ls cd tree mkdir md touch new type cat ren rename copy cp move mv del rm rmdir bin restore emptybin apps start open uninstall whoami username accent taskbar style reboot shutdown'.split(' ');
+const ALL=SYS.concat('help cls clear echo color calc random date time ver history exit'.split(' '));
+
+function print(s,bad){const d=document.createElement('div');d.textContent=s;if(bad)d.className='err';out.append(d);while(out.childNodes.length>600)out.firstChild.remove()}
+const prompt=()=>{$('ps').textContent=path+'>'};
+function exec(line){
+  print($('ps').textContent+' '+line);
+  line=line.trim();if(!line)return;
+  hist.push(line);pos=hist.length;
+  const m=/^(\S+)\s*([\s\S]*)$/.exec(line),cmd=m[1].toLowerCase(),raw=m[2];
+  const args=(raw.match(/"[^"]*"|\S+/g)||[]).map(s=>s.replace(/^"(.*)"$/,'$1'));
+  const text=args.join(' ');
+  if(!ALL.includes(cmd))return print('«'+m[1]+'» — неизвестная команда. Список: help',1);
+  if(cmd==='help')return print(HELP);
+  if(cmd==='cls'||cmd==='clear')return out.replaceChildren();
+  if(cmd==='date')return print(new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
+  if(cmd==='time')return print(new Date().toLocaleTimeString('ru-RU'));
+  if(cmd==='ver')return print('Терминал 1.0');
+  if(cmd==='history')return hist.forEach((h,i)=>print((i+1)+'  '+h));
+  if(cmd==='color'){
+    const C={green:'#3ddc5a',yellow:'#f5d442',white:'#fff',red:'#ff6b6b',blue:'#5aa9ff',reset:'#ccc'},c=C[text.toLowerCase()];
+    if(!c)return print('color green|yellow|white|red|blue|reset',1);
+    document.body.style.color=c;return;
+  }
+  if(cmd==='calc'){
+    const e=raw.replace(/,/g,'.');
+    if(!/^[\d\s+\-*\/().%]+$/.test(e))return print('Пример: calc (2+3)*4',1);
+    try{const r=Function('return ('+e+')')();return print(Number.isFinite(r)?String(+r.toPrecision(12)):'Так посчитать нельзя')}
+    catch(x){return print('Ошибка в примере',1)}
+  }
+  if(cmd==='random'){
+    let a=args.length?+args[0]:1,b=args.length>1?+args[1]:100;
+    if(!Number.isInteger(a)||!Number.isInteger(b)||a>b)return print('random <от> <до>',1);
+    return print(String(a+Math.floor(Math.random()*(b-a+1))));
+  }
+  if(cmd==='exit'){
+    if(os)for(const f of os.document.querySelectorAll('.win.app iframe'))if(f.contentWindow===window){f.closest('.win').querySelector('.x').click();return}
+    return print('Закройте окно крестиком');
+  }
+  if(!os){
+    if(cmd==='echo')return print(raw);
+    return print('Нет доступа к системе. Выключите изоляцию приложений в Параметрах и откройте терминал заново.',1);
+  }
+  try{
+    const r=run(system,cmd,args,raw,cwd);
+    cwd=r.cwd;r.out.forEach(x=>print(x[0],x[1]));
+    path=run(pathOf,cwd);
+  }catch(e){print('Не получилось выполнить команду',1)}
+}
+inp.onkeydown=e=>{
+  if(e.key==='Enter'){const v=inp.value;inp.value='';exec(v);prompt();t.scrollTop=t.scrollHeight}
+  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+    e.preventDefault();pos=Math.max(0,Math.min(hist.length,pos+(e.key==='ArrowUp'?-1:1)));inp.value=hist[pos]||'';
+  }else if(e.key==='Tab'){
+    e.preventDefault();const f=ALL.filter(c=>c.startsWith(inp.value.toLowerCase()));
+    if(inp.value&&f.length===1)inp.value=f[0]+' ';
+  }
+};
+t.onclick=()=>{if(!String(getSelection()))inp.focus()};
+print('Терминал. Введите help, чтобы увидеть команды.');print('');prompt();inp.focus();
+})();
+</script>
+</body>
+</html>
