@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShareFile</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#202124;color:#f2f2f2;font:13px "Segoe UI",system-ui,sans-serif}
+body{display:flex;flex-direction:column;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.08);padding:8px 12px;outline:none}
+button{cursor:pointer}button:hover{background:rgba(255,255,255,.14)}
+button.on{background:#0a6cd6;border-color:#0a6cd6}
+input:focus,textarea:focus{border-color:#4a9eff}
+[hidden]{display:none!important}
+main{flex:1;overflow:auto;padding:14px 16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+h2{font-size:13px;margin:18px 0 8px;opacity:.7;font-weight:600}
+h2:first-child{margin-top:0}
+#me{flex:1;min-width:120px}
+#code{font:600 30px ui-monospace,Consolas,monospace;letter-spacing:6px;user-select:all;padding:4px 0}
+.hint{opacity:.6;font-size:12px;margin:6px 0}
+#cin{text-transform:uppercase;width:150px;letter-spacing:3px}
+#devs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.dev{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:14px 8px;text-align:center;cursor:pointer;background:rgba(255,255,255,.05);overflow-wrap:anywhere}
+.dev:hover,.dev.over{background:rgba(10,108,214,.35);border-color:#4a9eff}
+.dev i{display:block;width:44px;height:32px;margin:0 auto 8px;border-radius:5px;background:linear-gradient(135deg,#3aa0ff,#6a4bff);box-shadow:0 7px 0 -5px #9aa}
+.dev small{display:block;opacity:.6;margin-top:3px}
+#status{padding:8px 16px;border-top:1px solid rgba(255,255,255,.1);min-height:34px;opacity:.85}
+#status.bad{color:#ff8a8f}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+.box{background:#2c2d31;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:18px;width:100%;max-width:360px;max-height:100%;overflow:auto;overflow-wrap:anywhere}
+.box h3{margin:0 0 10px;font-size:16px}
+.box .row{justify-content:flex-end;margin-top:14px}
+.apps button{display:block;width:100%;text-align:left;margin-top:6px}
+</style>
+</head>
+<body>
+<main id="app">
+  <h2>Имя твоей винды</h2>
+  <div class="row"><input id="me" maxlength="24" spellcheck="false"></div>
+  <h2>Как тебе могут прислать файл</h2>
+  <div class="row"><button data-m="code">Передача по коду</button><button data-m="public">Открыт всем</button></div>
+  <div id="codebox"><div id="code">······</div><div class="hint">Скинь код другу. Он работает, пока открыто приложение.</div></div>
+  <div id="pubbox" class="hint">Тебя видят все, кто сейчас в ShareFile. Каждый файл всё равно нужно подтвердить.</div>
+  <h2>Отправить по коду друга</h2>
+  <div class="row"><input id="cin" maxlength="6" placeholder="КОД" autocomplete="off" spellcheck="false"><button id="find">Найти</button></div>
+  <h2>Кому отправить</h2>
+  <div id="devs"></div>
+  <div class="hint">Перетащи html-файл на карточку или нажми на неё.</div>
+</main>
+<div id="status"></div>
+<input type="file" id="file" accept=".html,.htm" hidden>
+<div class="modal" id="modal" hidden><div class="box" id="box"></div></div>
+
+<script>
+(function(){
+/* проект Firebase (этот ключ не секретный, базу защищают её правила) */
+const cfg={apiKey:'AIzaSyCcJw7G98aSUBvHfLRRO2Pw4arTta3c_LU',databaseURL:'https://sharefile-da670-default-rtdb.firebaseio.com'};
+const MAX=3000000,FRESH=90000;
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const d=document.createElement(tag);if(cls)d.className=cls;if(text!==undefined)d.textContent=text;return d};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const store={get:k=>{try{return JSON.parse(localStorage.getItem('sharefile_'+k))}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem('sharefile_'+k,JSON.stringify(v))}catch(e){}}};
+
+/* доступ к винде есть только при выключенной изоляции приложений */
+let os=null;
+try{if(parent!==window&&parent.eval('typeof apps!=="undefined"&&typeof uninstallApp==="function"'))os=parent}catch(e){}
+const run=(fn,...a)=>os.eval('('+fn.toString()+')').apply(null,a);
+const osInstall=function(name,content){
+  try{localStorage.setItem('wsb_probe','x'.repeat(content.length+2000));localStorage.removeItem('wsb_probe')}catch(e){return null}
+  let s=name,i=1;while(allNodes().some(o=>o.name===s)){i++;s=name+' ('+i+')'}
+  const n={id:++uid,type:'html',name:s,children:[],content:content,icon:null,ts:{c:Date.now(),m:Date.now(),a:null}};
+  apps.push(n);
+  const lk={id:++uid,type:'link',name:s,children:[],content:'',target:'html:'+n.id,ts:{c:Date.now(),m:Date.now(),a:null}};
+  place(lk,0,0);items.push(lk);
+  render();drawStart();updateTb();save();
+  return s;
+};
+
+let auth=store.get('auth'),uid=null,token=null,expires=0,offset=0;
+let mode=store.get('mode')==='public'?'public':'code',code=null,found=null,people=[],target=null,asking=false,sending=false;
+const now=()=>Date.now()+offset;
+const say=(t,bad)=>{$('status').textContent=t;$('status').className=bad?'bad':''};
+
+/* ===== Firebase через REST, без библиотек ===== */
+async function post(url,body,form){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(body):JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||r.status);return j;
+}
+let logging=null;
+function login(){
+  if(token&&Date.now()<expires)return Promise.resolve();
+  return logging||(logging=(async()=>{
+    if(auth&&auth.key===cfg.apiKey)try{
+      const j=await post('https://securetoken.googleapis.com/v1/token?key='+cfg.apiKey,{grant_type:'refresh_token',refresh_token:auth.refresh},true);
+      token=j.id_token;uid=j.user_id;expires=Date.now()+(j.expires_in-120)*1000;return;
+    }catch(e){if(e instanceof TypeError)throw e}
+    const j=await post('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key='+cfg.apiKey,{returnSecureToken:true});
+    token=j.idToken;uid=j.localId;expires=Date.now()+(j.expiresIn-120)*1000;
+    auth={key:cfg.apiKey,refresh:j.refreshToken};store.set('auth',auth);
+  })().finally(()=>logging=null));
+}
+async function db(method,path,body){
+  await login();
+  const r=await fetch(cfg.databaseURL.replace(/\/+$/,'')+'/'+path+'.json?auth='+token,{method:method,body:body===undefined?undefined:JSON.stringify(body)});
+  if(!r.ok){const e=new Error(r.status===401||r.status===403?'denied':'HTTP '+r.status);e.status=r.status;throw e}
+  return r.json();
+}
+const explain=e=>e instanceof TypeError?'Нет соединения.':e.message==='denied'?'Firebase не пустил: проверь правила базы.':/ADMIN_ONLY|OPERATION_NOT_ALLOWED|CONFIGURATION_NOT_FOUND/.test(e.message)?'Включи вход Anonymous в Firebase Authentication.':/API.key/i.test(e.message)?'Неверный apiKey.':'Ошибка: '+e.message;
+
+/* ===== присутствие ===== */
+const myName=()=>$('me').value.trim().slice(0,24)||'Без имени';
+const newCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join('');
+async function announce(){
+  await login();
+  const rec={name:myName(),ts:{'.sv':'timestamp'}};
+  let res;
+  if(mode==='public'){
+    res=await db('PUT','public/'+uid,rec);
+    if(code){const c=code;code=null;await db('DELETE','codes/'+c).catch(()=>{})}
+  }else{
+    await db('DELETE','public/'+uid);
+    const c=code||newCode();
+    res=await db('PUT','codes/'+c,Object.assign({uid:uid},rec));code=c;
+  }
+  offset=res.ts-Date.now();
+  $('code').textContent=code||'······';
+}
+function leave(){
+  if(!token)return;
+  const base=cfg.databaseURL.replace(/\/+$/,'')+'/',del=p=>fetch(base+p+'.json?auth='+token,{method:'DELETE',keepalive:true});
+  del('public/'+uid);if(code)del('codes/'+code);
+}
+function drawMode(){
+  document.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
+  $('codebox').hidden=mode!=='code';$('pubbox').hidden=mode!=='public';
+}
+
+/* ===== список получателей ===== */
+let shownKey='';
+function drawPeople(){
+  const list=(found?[found]:[]).concat(people.filter(p=>!found||p.uid!==found.uid));
+  const key=JSON.stringify(list.map(p=>[p.uid,p.name,p.code]));
+  if(key===shownKey)return;shownKey=key;
+  if(!list.length){$('devs').replaceChildren(el('div','hint','Пока никого. Введи код друга или подожди, пока кто-то откроется всем.'));return}
+  $('devs').replaceChildren(...list.map(p=>{
+    const d=el('div','dev');d.append(el('i'),el('b','',p.name),el('small','',p.code?'по коду':'открыт всем'));
+    d.onclick=()=>choose(p);
+    d.ondragover=e=>{e.preventDefault();d.classList.add('over')};
+    d.ondragleave=()=>d.classList.remove('over');
+    d.ondrop=e=>{e.preventDefault();d.classList.remove('over');const f=e.dataTransfer.files[0];if(f)sendFile(p,f)};
+    return d;
+  }));
+}
+async function findCode(){
+  const c=$('cin').value.trim().toUpperCase();
+  if(!/^[A-HJ-NP-Z2-9]{6}$/.test(c))return say('Код состоит из 6 букв и цифр.',true);
+  try{
+    const r=await db('GET','codes/'+c);
+    if(!r||now()-r.ts>FRESH)return say('Такого кода нет. Проверь, открыто ли приложение у друга.',true);
+    if(r.uid===uid)return say('Это твой собственный код.',true);
+    found={uid:r.uid,name:r.name,code:c};drawPeople();say('Нашёл: '+r.name+'. Жми на карточку.');
+  }catch(e){say(explain(e),true)}
+}
+
+/* ===== отправка ===== */
+const close=()=>{$('modal').hidden=true;$('box').replaceChildren()};
+function modal(title,...body){$('box').replaceChildren(el('h3','',title),...body);$('modal').hidden=false}
+const buttons=(...list)=>{const r=el('div','row');list.forEach(([t,f,main])=>{const b=el('button',main?'on':'',t);b.onclick=f;r.append(b)});return r};
+function choose(p){
+  if(sending)return say('Подожди, ещё идёт прошлая отправка.',true);
+  if(asking)return;
+  const mine=os?run(function(){return htmlApps().map(n=>({id:n.id,name:n.name}))}):[];
+  const list=el('div','apps');
+  mine.forEach(n=>{const b=el('button','',n.name);b.onclick=()=>{close();send(p,n.name,run(function(id){return find(id).content},n.id))};list.append(b)});
+  modal('Что отправить: '+p.name,
+    buttons(['Файл с компьютера',()=>{close();target=p;$('file').click()},true]),
+    el('div','hint',mine.length?'или приложение из твоей винды:':''),list,buttons(['Отмена',close]));
+}
+async function sendFile(p,f){
+  if(!/\.html?$/i.test(f.name))return say('Можно отправлять только html-файлы.',true);
+  if(f.size>MAX)return say('Файл слишком большой (максимум 3 МБ).',true);
+  send(p,f.name.replace(/\.html?$/i,''),await f.text());
+}
+async function send(p,name,content){
+  if(sending)return say('Подожди, ещё идёт прошлая отправка.',true);
+  if(content.length>MAX)return say('Файл слишком большой (максимум 3 МБ).',true);
+  sending=true;
+  const id=Date.now().toString(36)+newCode(),path='inbox/'+p.uid+'/'+id;
+  try{
+    await login();
+    const offer={from:uid,name:myName(),file:name.slice(0,60)||'файл',size:content.length,status:'wait'};
+    if(p.code)offer.code=p.code;
+    try{await db('PUT',path,offer)}catch(e){if(e.message==='denied')throw new Error(p.name+' уже не принимает файлы. Найди его заново.');throw e}
+    say('Жду, пока '+p.name+' примет «'+offer.file+'»…');
+    let uploaded=false;
+    for(const end=Date.now()+180000;Date.now()<end;){
+      await sleep(1500);
+      let o;
+      try{o=await db('GET',path)}catch(e){if(uploaded&&e.message==='denied')o=null;else throw e}
+      if(!o){if(uploaded){say('Отправлено: «'+offer.file+'» → '+p.name);return}throw new Error('Отправка отменена.')}
+      if(o.status==='no'){await db('DELETE',path);throw new Error(p.name+' отклонил файл.')}
+      if(o.status==='err'){await db('DELETE',path);throw new Error('У получателя не получилось сохранить файл.')}
+      if(o.status==='ok'&&!uploaded){say('Передаю…');await db('PUT',path+'/data',content);uploaded=true}
+    }
+    await db('DELETE',path);throw new Error('Ответа нет, отправка отменена.');
+  }catch(e){say(e instanceof TypeError?'Нет соединения.':e.message,true)}
+  finally{sending=false}
+}
+
+/* ===== приём ===== */
+let waiting=null;
+async function inbox(){
+  const all=await db('GET','inbox/'+uid)||{};
+  if(waiting){
+    const o=all[waiting.id];
+    if(!o){waiting=null;asking=false;close();say('Отправитель отменил передачу.',true)}
+    else if(typeof o.data==='string'){
+      const w=waiting;waiting=null;
+      await save(w.id,o);asking=false;
+    }else if(Date.now()-waiting.since>60000){
+      await db('DELETE','inbox/'+uid+'/'+waiting.id);waiting=null;asking=false;say('Файл так и не пришёл.',true);
+    }
+    return;
+  }
+  if(asking)return;
+  const id=Object.keys(all).sort().find(k=>all[k].status==='wait');
+  if(!id)return;
+  const o=all[id];asking=true;
+  modal('Принять файл?',
+    el('div','','От: '+o.name),el('div','','Файл: '+o.file+'.html ('+Math.max(1,Math.round(o.size/1024))+' КБ)'),
+    el('div','hint','Принимай только от тех, кого знаешь: без изоляции приложение получает доступ ко всей винде.'),
+    buttons(['Отклонить',async()=>{close();asking=false;try{await db('PATCH','inbox/'+uid+'/'+id,{status:'no'})}catch(e){}}],
+      ['Принять',async()=>{
+        close();
+        try{
+          if(!await db('GET','inbox/'+uid+'/'+id)){asking=false;return say('Отправитель отменил передачу.',true)}
+          await db('PATCH','inbox/'+uid+'/'+id,{status:'ok'});
+          waiting={id:id,since:Date.now()};say('Получаю «'+o.file+'»…');
+        }catch(e){asking=false;say(explain(e),true)}
+      },true]));
+}
+async function save(id,o){
+  const path='inbox/'+uid+'/'+id,name=String(o.file).replace(/[\\\/:*?"<>|]/g,'_').slice(0,60)||'файл';
+  if(os){
+    const s=run(osInstall,name,o.data);
+    if(s===null){await db('PATCH',path,{status:'err'});return say('В винде не хватает места.',true)}
+    say('Файл «'+s+'» от '+o.name+' уже на рабочем столе.');
+  }else{
+    const a=el('a');a.href=URL.createObjectURL(new Blob([o.data],{type:'text/html'}));a.download=name+'.html';document.body.append(a);a.click();a.remove();
+    say('Изоляция включена, поэтому «'+name+'.html» скачан на твой компьютер.');
+  }
+  await db('DELETE',path);
+}
+
+/* ===== запуск ===== */
+async function every(ms,fn){
+  for(;;){
+    try{await fn()}catch(e){say(explain(e),true)}
+    await sleep(ms);
+  }
+}
+async function start(){
+  $('me').value=store.get('name')||'Винда-'+newCode().slice(0,3);store.set('name',$('me').value);
+  drawMode();drawPeople();say('Подключаюсь…');
+  try{await announce();say('Готово.')}catch(e){say(explain(e),true)}
+  every(20000,announce);
+  every(2000,inbox);
+  every(3000,async()=>{
+    const all=await db('GET','public')||{};
+    people=Object.keys(all).filter(k=>k!==uid&&now()-all[k].ts<FRESH).map(k=>({uid:k,name:String(all[k].name)}));
+    if(found){const f=found,r=await db('GET','codes/'+f.code);if(found===f&&(!r||r.uid!==f.uid||now()-r.ts>FRESH))found=null}
+    drawPeople();
+  });
+  addEventListener('pagehide',leave);
+}
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=async()=>{
+  mode=b.dataset.m;store.set('mode',mode);drawMode();
+  try{await announce()}catch(e){say(explain(e),true)}
+});
+$('me').onchange=()=>{store.set('name',myName());announce().catch(e=>say(explain(e),true))};
+$('find').onclick=findCode;
+$('cin').onkeydown=e=>{if(e.key==='Enter')findCode()};
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f&&target)sendFile(target,f)};
+/* чтобы файл, брошенный мимо карточки, не открылся вместо приложения */
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>e.preventDefault());
+start();
+})();
+</script>
+</body>
+</html>
