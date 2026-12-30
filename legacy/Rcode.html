@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini VS Code</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- CodeMirror 5 -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/php/php.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/shell/shell.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/rust/rust.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/go/go.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/ruby/ruby.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closetag.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+
+  <!-- JSZip for downloading entire project as ZIP -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <style>
+    :root {
+      --bg-editor: #1e1e1e;
+      --bg-sidebar: #252526;
+      --bg-activity: #333333;
+      --bg-tabs: #2d2d2d;
+      --bg-panel: #1e1e1e;
+      --border-color: #3c3c3c;
+      --accent: #007acc;
+      --accent-hover: #1f8ad2;
+      --text-main: #cccccc;
+      --text-muted: #858585;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background-color: var(--bg-editor);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 13px;
+    }
+
+    /* CodeMirror theme tweaks to match VS Code Dark+ */
+    .CodeMirror {
+      height: 100% !important;
+      width: 100% !important;
+      background: #1e1e1e !important;
+      color: #d4d4d4 !important;
+      font-family: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .CodeMirror-gutters {
+      background: #1e1e1e !important;
+      border-right: 1px solid #2a2a2a !important;
+    }
+    .CodeMirror-linenumber {
+      color: #858585 !important;
+      padding: 0 10px 0 6px !important;
+    }
+    .CodeMirror-cursor {
+      border-left: 1px solid #aeafad !important;
+    }
+    .CodeMirror-selected {
+      background: #264f78 !important;
+    }
+    .CodeMirror-activeline-background {
+      background: #282828 !important;
+    }
+
+    /* Custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #424242;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4f4f4f;
+    }
+
+    /* Splitter */
+    .resizer-x {
+      width: 5px;
+      cursor: col-resize;
+      background: #2a2a2a;
+      transition: background 0.15s;
+      flex-shrink: 0;
+    }
+    .resizer-x:hover, .resizer-x.active {
+      background: var(--accent);
+    }
+
+    /* Active file item */
+    .file-item.active {
+      background-color: #37373d;
+      color: #ffffff;
+    }
+    .file-item:hover:not(.active) {
+      background-color: #2a2d2e;
+    }
+    .file-item .file-actions {
+      opacity: 0;
+      transition: opacity 0.12s;
+    }
+    .file-item:hover .file-actions, .file-item.active .file-actions {
+      opacity: 1;
+    }
+
+    /* Tab item */
+    .tab-item {
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      animation: fadeSlideIn 0.18s ease-out;
+    }
+    .tab-item.active {
+      background-color: #1e1e1e;
+      color: #ffffff;
+      border-top: 2px solid var(--accent);
+    }
+    .tab-item:not(.active) {
+      background-color: #2d2d2d;
+      color: #969696;
+      border-top: 2px solid transparent;
+    }
+    .tab-item:not(.active):hover {
+      background-color: #323232;
+    }
+
+    /* Smooth UI transitions & animations */
+    button {
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+    }
+    button:active {
+      transform: scale(0.95);
+    }
+    .file-item {
+      transition: background-color 0.14s ease, color 0.14s ease, padding-left 0.14s ease;
+      animation: fadeSlideIn 0.16s ease-out;
+    }
+    #sidebar {
+      transition: width 0.22s ease, opacity 0.2s ease, border-color 0.2s ease;
+      overflow: hidden;
+    }
+    #sidebar.collapsed {
+      width: 0 !important;
+      opacity: 0;
+      border-right-width: 0 !important;
+    }
+    #consolePanel {
+      transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #modalOverlay {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    #modalOverlay.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #modalBox {
+      transform: scale(0.95) translateY(8px);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #modalOverlay.open #modalBox {
+      transform: scale(1) translateY(0);
+    }
+    .console-line {
+      animation: fadeSlideIn 0.15s ease-out;
+    }
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes previewPulse {
+      0% { opacity: 0.7; }
+      100% { opacity: 1; }
+    }
+    .preview-flash {
+      animation: previewPulse 0.25s ease-out;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen select-none">
+
+  <!-- MAIN WORKSPACE AREA -->
+  <div class="flex flex-1 min-h-0 overflow-hidden">
+
+    <!-- ACTIVITY BAR (Left thin strip) -->
+    <div class="w-12 flex flex-col items-center py-2 justify-between flex-shrink-0" style="background: var(--bg-activity); border-right: 1px solid #2b2b2b;">
+      <div class="flex flex-col items-center gap-2">
+        <button id="toggleSidebarBtn" title="Проводник" class="w-10 h-10 flex items-center justify-center rounded text-white border-l-2 border-[#007acc] bg-[#2a2a2a]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- SIDEBAR: EXPLORER -->
+    <aside id="sidebar" class="w-56 flex flex-col flex-shrink-0 min-h-0" style="background: var(--bg-sidebar); border-right: 1px solid var(--border-color);">
+      <div class="h-9 px-3 flex items-center justify-between text-[11px] font-semibold tracking-wider uppercase text-[#bbbbbb] border-b border-[#303031]">
+        <span>Проводник</span>
+        <div class="flex items-center gap-1">
+          <button id="newFileBtn" title="Новый файл" class="p-1 rounded hover:bg-[#3c3c3c] text-[#cccccc]">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+            </svg>
+          </button>
+          <button id="downloadCurrentSideBtn" title="Скачать текущий файл" class="p-1 rounded hover:bg-[#3c3c3c] text-[#cccccc]">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/>
+            </svg>
+          </button>
+          <button id="downloadZipSideBtn" title="Скачать всё (ZIP)" class="p-1 rounded hover:bg-[#3c3c3c] text-[#cccccc]">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- File list -->
+      <div id="fileList" class="flex-1 overflow-y-auto py-1"></div>
+    </aside>
+
+    <!-- CENTER + RIGHT + BOTTOM -->
+    <div class="flex-1 flex flex-col min-w-0 min-h-0">
+
+      <!-- TOP TOOLBAR -->
+      <header class="h-10 px-2 flex items-center justify-between gap-2 flex-shrink-0" style="background: #252526; border-bottom: 1px solid var(--border-color);">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <button id="runBtn" class="px-3 py-1 rounded bg-[#16825d] hover:bg-[#1a9c6f] text-white text-xs font-medium flex items-center gap-1.5 transition">
+            <span>▶ Запустить</span>
+          </button>
+        </div>
+
+        <!-- View Mode Switcher -->
+        <div class="flex items-center bg-[#1e1e1e] rounded p-0.5 border border-[#3c3c3c]">
+          <button data-mode="split" class="view-mode-btn px-2 py-0.5 rounded text-xs bg-[#007acc] text-white">Сплит</button>
+          <button data-mode="code" class="view-mode-btn px-2 py-0.5 rounded text-xs text-[#cccccc] hover:text-white">Код</button>
+          <button data-mode="preview" class="view-mode-btn px-2 py-0.5 rounded text-xs text-[#cccccc] hover:text-white">Превью</button>
+        </div>
+      </header>
+
+      <!-- SPLIT WORKSPACE (Editor + Preview) -->
+      <div id="workspaceSplit" class="flex-1 flex min-h-0 overflow-hidden">
+
+        <!-- EDITOR PANE -->
+        <div id="editorPane" class="flex flex-col min-w-0 min-h-0 flex-1" style="background: var(--bg-editor);">
+          <!-- Tabs -->
+          <div id="tabsBar" class="h-9 flex items-center overflow-x-auto flex-shrink-0" style="background: var(--bg-tabs); border-bottom: 1px solid #1e1e1e;"></div>
+          <!-- CodeMirror container -->
+          <div class="flex-1 min-h-0 relative select-text">
+            <textarea id="codeEditor"></textarea>
+            <!-- Empty Editor Placeholder -->
+            <div id="emptyEditorState" class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#1e1e1e] text-[#9ca3af] gap-3 select-none">
+              <svg class="w-12 h-12 text-[#3c3c3c]" fill="none" stroke="currentColor" stroke-width="1.3" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+              </svg>
+              <div class="text-center">
+                <p class="text-sm text-[#cccccc] font-medium">Нет открытых файлов</p>
+                <p class="text-xs text-[#858585] mt-1">Создайте первый файл, чтобы начать писать код</p>
+              </div>
+              <button id="emptyEditorNewFileBtn" class="mt-1 px-4 py-1.5 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-white text-xs font-medium transition">
+                Создать файл
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RESIZER -->
+        <div id="resizer" class="resizer-x"></div>
+
+        <!-- PREVIEW PANE -->
+        <div id="previewPane" class="flex flex-col min-w-0 min-h-0" style="width: 45%; background: #ffffff;">
+          <div class="h-9 px-3 flex items-center justify-between flex-shrink-0" style="background: #2d2d2d; border-bottom: 1px solid #3c3c3c;">
+            <span class="text-xs font-medium text-[#e0e0e0] flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              Предпросмотр
+            </span>
+            <div class="flex items-center gap-1">
+              <button id="refreshPreviewBtn" title="Обновить" class="px-2 py-0.5 rounded bg-[#3c3c3c] hover:bg-[#4a4a4a] text-xs text-[#e0e0e0]">Обновить</button>
+              <button id="clearPreviewBtn" title="Очистить" class="px-2 py-0.5 rounded bg-[#3c3c3c] hover:bg-[#4a4a4a] text-xs text-[#e0e0e0]">Очистить</button>
+            </div>
+          </div>
+          <iframe id="previewFrame" class="flex-1 w-full h-full border-0 bg-white" sandbox="allow-scripts allow-forms allow-modals"></iframe>
+        </div>
+      </div>
+
+      <!-- CONSOLE PANEL (Collapsible) -->
+      <div id="consolePanel" class="flex flex-col flex-shrink-0 border-t border-[#3c3c3c]" style="height: 165px; background: #1e1e1e;">
+        <div class="h-8 px-3 flex items-center justify-between border-b border-[#2b2b2b] bg-[#252526] flex-shrink-0">
+          <div class="flex items-center gap-3 text-[11px] uppercase tracking-wider font-semibold text-[#e0e0e0]">
+            <span>Консоль</span>
+            <span id="consoleCount" class="px-1.5 py-0.2 rounded-full bg-[#3c3c3c] text-[#cccccc] text-[10px]">0</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="clearConsoleBtn" class="px-2 py-0.5 rounded hover:bg-[#3c3c3c] text-xs text-[#cccccc]">Очистить</button>
+            <button id="toggleConsoleBtn" class="px-2 py-0.5 rounded hover:bg-[#3c3c3c] text-xs text-[#cccccc]">Свернуть</button>
+          </div>
+        </div>
+        <div id="consoleOutput" class="flex-1 overflow-y-auto p-2 font-mono text-xs select-text space-y-1"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- SIMPLE MODAL (for New File / Rename / Delete without alert/confirm/prompt) -->
+  <div id="modalOverlay" class="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
+    <div id="modalBox" class="w-full max-w-sm rounded bg-[#252526] border border-[#3c3c3c] shadow-2xl p-4">
+      <h3 id="modalTitle" class="text-sm font-semibold text-white mb-2">Новый файл</h3>
+      <p id="modalDesc" class="text-xs text-[#bbbbbb] mb-3 hidden"></p>
+      <input id="modalInput" type="text" class="w-full px-2.5 py-1.5 rounded bg-[#3c3c3c] border border-[#555555] focus:border-[#007acc] outline-none text-white text-xs mb-2" placeholder="например, main.py, style.css, app.ts" />
+      <details id="modalHint" class="text-[11px] text-[#858585] mb-3 hidden">
+        <summary class="cursor-pointer hover:text-[#cccccc] select-none outline-none">Поддерживаемые файлы</summary>
+        <p class="mt-1.5 pl-3 leading-relaxed text-[#9ca3af]">.html, .css, .js, .ts, .json, .py, .cpp, .cs, .java, .php, .sql, .sh, .yml, .xml, .svg, .rs, .go, .rb, .md, .txt и др.</p>
+      </details>
+      <div class="flex justify-end gap-2">
+        <button id="modalCancelBtn" class="px-3 py-1 rounded bg-[#3c3c3c] hover:bg-[#4a4a4a] text-xs text-white">Отмена</button>
+        <button id="modalConfirmBtn" class="px-3 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-xs text-white font-medium">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'mini_vscode_empty_v1';
+
+    // State
+    let files = loadFiles();
+    let openTabs = Object.keys(files);
+    let activeFile = openTabs[0] || null;
+    let consoleCollapsed = false;
+    let consoleMessages = 0;
+    let saveTimer = null;
+
+    // Elements
+    const fileListEl = document.getElementById('fileList');
+    const tabsBarEl = document.getElementById('tabsBar');
+    const emptyEditorState = document.getElementById('emptyEditorState');
+    const previewFrame = document.getElementById('previewFrame');
+    const consoleOutput = document.getElementById('consoleOutput');
+    const consoleCount = document.getElementById('consoleCount');
+    const consolePanel = document.getElementById('consolePanel');
+    const toggleConsoleBtn = document.getElementById('toggleConsoleBtn');
+    const sidebar = document.getElementById('sidebar');
+    const editorPane = document.getElementById('editorPane');
+    const previewPane = document.getElementById('previewPane');
+    const resizer = document.getElementById('resizer');
+
+    // Initialize CodeMirror
+    const editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
+      lineNumbers: true,
+      theme: 'material-darker',
+      mode: 'htmlmixed',
+      indentUnit: 2,
+      tabSize: 2,
+      indentWithTabs: false,
+      autoCloseBrackets: true,
+      autoCloseTags: true,
+      matchBrackets: true,
+      lineWrapping: false,
+      extraKeys: {
+        'Tab': (cm) => {
+          if (cm.somethingSelected()) {
+            cm.indentSelection('add');
+          } else {
+            cm.replaceSelection('  ', 'end');
+          }
+        },
+        'Ctrl-Enter': () => runPreview(),
+        'Cmd-Enter': () => runPreview(),
+        'Ctrl-S': () => { saveFiles(); logConsole('info', 'Проект сохранён в браузере (localStorage).'); },
+        'Cmd-S': () => { saveFiles(); logConsole('info', 'Проект сохранён в браузере (localStorage).'); }
+      }
+    });
+
+    editor.on('change', () => {
+      if (!activeFile) return;
+      files[activeFile] = editor.getValue();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        saveFiles();
+      }, 300);
+    });
+
+    // Storage helpers
+    function loadFiles() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            return parsed;
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      return {};
+    }
+
+    function saveFiles() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(files));
+      } catch (e) {
+        logConsole('error', 'Ошибка сохранения в localStorage: ' + e.message);
+      }
+    }
+
+    // Language detection
+    function getModeAndLabel(filename) {
+      const ext = (filename.split('.').pop() || '').toLowerCase();
+      switch (ext) {
+        case 'html':
+        case 'htm': return { mode: 'htmlmixed', label: 'HTML', badge: 'HTML', color: '#e34c26' };
+        case 'css': return { mode: 'css', label: 'CSS', badge: 'CSS', color: '#38bdf8' };
+        case 'js':
+        case 'mjs': return { mode: 'javascript', label: 'JavaScript', badge: 'JS', color: '#f7df1e' };
+        case 'ts':
+        case 'tsx': return { mode: { name: 'javascript', typescript: true }, label: 'TypeScript', badge: 'TS', color: '#3178c6' };
+        case 'json': return { mode: { name: 'javascript', json: true }, label: 'JSON', badge: 'JSON', color: '#f59e0b' };
+        case 'py': return { mode: 'python', label: 'Python', badge: 'PY', color: '#3776ab' };
+        case 'c':
+        case 'h': return { mode: 'text/x-csrc', label: 'C', badge: 'C', color: '#a8b9cc' };
+        case 'cpp':
+        case 'hpp': return { mode: 'text/x-c++src', label: 'C++', badge: 'C++', color: '#00599c' };
+        case 'cs': return { mode: 'text/x-csharp', label: 'C#', badge: 'C#', color: '#9b4f96' };
+        case 'java': return { mode: 'text/x-java', label: 'Java', badge: 'JAVA', color: '#ed8b00' };
+        case 'kt': return { mode: 'text/x-kotlin', label: 'Kotlin', badge: 'KT', color: '#7f52ff' };
+        case 'php': return { mode: 'php', label: 'PHP', badge: 'PHP', color: '#777bb4' };
+        case 'sql': return { mode: 'sql', label: 'SQL', badge: 'SQL', color: '#e38c00' };
+        case 'sh':
+        case 'bash': return { mode: 'shell', label: 'Shell / Bash', badge: 'SH', color: '#4eaa25' };
+        case 'yml':
+        case 'yaml': return { mode: 'yaml', label: 'YAML', badge: 'YML', color: '#cb171e' };
+        case 'xml': return { mode: 'xml', label: 'XML', badge: 'XML', color: '#f97316' };
+        case 'svg': return { mode: 'xml', label: 'SVG', badge: 'SVG', color: '#ffb13b' };
+        case 'rs': return { mode: 'rust', label: 'Rust', badge: 'RS', color: '#dea584' };
+        case 'go': return { mode: 'go', label: 'Go', badge: 'GO', color: '#00add8' };
+        case 'rb': return { mode: 'ruby', label: 'Ruby', badge: 'RB', color: '#cc342d' };
+        case 'md':
+        case 'markdown': return { mode: 'markdown', label: 'Markdown', badge: 'MD', color: '#38bdf8' };
+        case 'ini':
+        case 'env':
+        case 'log':
+        case 'txt': return { mode: 'text/plain', label: ext.toUpperCase(), badge: ext.toUpperCase(), color: '#9ca3af' };
+        default: return { mode: 'text/plain', label: 'Plain Text', badge: 'TXT', color: '#9ca3af' };
+      }
+    }
+
+    function updateEmptyState() {
+      emptyEditorState.classList.toggle('hidden', Boolean(activeFile));
+    }
+
+    // Render Explorer
+    function renderExplorer() {
+      fileListEl.innerHTML = '';
+      const names = Object.keys(files);
+      if (names.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'px-3 py-6 flex flex-col items-center justify-center text-center gap-2.5';
+        empty.innerHTML = `
+          <p class="text-xs text-[#858585]">Файлов пока нет</p>
+          <button id="explorerEmptyCreateBtn" class="px-3 py-1.5 rounded bg-[#0e639c] hover:bg-[#1177bb] text-white text-xs transition">
+            + Создать первый файл
+          </button>
+        `;
+        empty.querySelector('#explorerEmptyCreateBtn').addEventListener('click', promptNewFile);
+        fileListEl.appendChild(empty);
+        return;
+      }
+
+      names.forEach((name) => {
+        const info = getModeAndLabel(name);
+        const row = document.createElement('div');
+        row.className = `file-item flex items-center justify-between px-3 py-1.5 cursor-pointer text-xs ${name === activeFile ? 'active' : ''}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="px-1 py-0.2 rounded text-[9px] font-bold flex-shrink-0 text-white/95" style="background:${info.color}cc; min-width: 24px; text-align: center;">${info.badge}</span>
+            <span class="truncate">${escapeHtml(name)}</span>
+          </div>
+          <div class="file-actions flex items-center gap-1 flex-shrink-0">
+            <button data-rename="${escapeHtml(name)}" title="Переименовать" class="p-0.5 rounded hover:bg-[#4a4a4a] text-[#cccccc]">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M4 20h4l10.5-10.5a2.5 2.5 0 00-3.536-3.536L4 16v4z"/>
+              </svg>
+            </button>
+            <button data-delete="${escapeHtml(name)}" title="Удалить" class="p-0.5 rounded hover:bg-[#7f1d1d] text-[#f87171]">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        `;
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('[data-rename]')) {
+            promptRenameFile(name);
+            return;
+          }
+          if (e.target.closest('[data-delete]')) {
+            promptDeleteFile(name);
+            return;
+          }
+          openFile(name);
+        });
+        fileListEl.appendChild(row);
+      });
+    }
+
+    // Render Tabs
+    function renderTabs() {
+      tabsBarEl.innerHTML = '';
+      openTabs.forEach((name) => {
+        if (!(name in files)) return;
+        const info = getModeAndLabel(name);
+        const tab = document.createElement('div');
+        tab.className = `tab-item h-full px-3 flex items-center gap-2 cursor-pointer text-xs border-r border-[#1e1e1e] flex-shrink-0 ${name === activeFile ? 'active' : ''}`;
+        tab.innerHTML = `
+          <span class="px-1 rounded text-[9px] font-bold text-white/95" style="background:${info.color}cc">${info.badge}</span>
+          <span>${escapeHtml(name)}</span>
+          <button data-close="${escapeHtml(name)}" class="ml-1 rounded hover:bg-[#4a4a4a] px-1 text-[#999] hover:text-white">×</button>
+        `;
+        tab.addEventListener('click', (e) => {
+          if (e.target.closest('[data-close]')) {
+            closeTab(name);
+            return;
+          }
+          openFile(name);
+        });
+        tabsBarEl.appendChild(tab);
+      });
+    }
+
+    function openFile(name) {
+      if (!(name in files)) return;
+      activeFile = name;
+      if (!openTabs.includes(name)) openTabs.push(name);
+      const info = getModeAndLabel(name);
+      editor.setOption('mode', info.mode);
+      editor.setValue(files[name]);
+      editor.clearHistory();
+      renderExplorer();
+      renderTabs();
+      updateEmptyState();
+    }
+
+    function closeTab(name) {
+      openTabs = openTabs.filter((t) => t !== name);
+      if (activeFile === name) {
+        activeFile = openTabs[openTabs.length - 1] || null;
+        if (activeFile) {
+          openFile(activeFile);
+        } else {
+          editor.setValue('');
+          renderExplorer();
+          renderTabs();
+          updateEmptyState();
+        }
+      } else {
+        renderTabs();
+      }
+    }
+
+    // Modal helper (replaces prompt/confirm/alert)
+    const modalOverlay = document.getElementById('modalOverlay');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalDesc = document.getElementById('modalDesc');
+    const modalInput = document.getElementById('modalInput');
+    const modalHint = document.getElementById('modalHint');
+    const modalCancelBtn = document.getElementById('modalCancelBtn');
+    const modalConfirmBtn = document.getElementById('modalConfirmBtn');
+    let modalCallback = null;
+
+    function openModal({ title, desc = '', showInput = true, showHint = false, defaultValue = '', confirmText = 'ОК', onConfirm }) {
+      modalTitle.textContent = title;
+      modalDesc.textContent = desc;
+      modalDesc.classList.toggle('hidden', !desc);
+      modalInput.classList.toggle('hidden', !showInput);
+      modalHint.classList.toggle('hidden', !showHint);
+      modalHint.open = false;
+      modalInput.value = defaultValue;
+      modalConfirmBtn.textContent = confirmText;
+      modalCallback = onConfirm;
+      modalOverlay.classList.add('open');
+      if (showInput) setTimeout(() => { modalInput.focus(); modalInput.select(); }, 20);
+    }
+
+    function closeModal() {
+      modalOverlay.classList.remove('open');
+      modalCallback = null;
+    }
+
+    modalCancelBtn.addEventListener('click', closeModal);
+    modalOverlay.addEventListener('click', (e) => { if (e.target === modalOverlay) closeModal(); });
+    modalConfirmBtn.addEventListener('click', () => {
+      if (modalCallback) modalCallback(modalInput.value.trim());
+      closeModal();
+    });
+    modalInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') modalConfirmBtn.click();
+      if (e.key === 'Escape') closeModal();
+    });
+
+    function promptNewFile() {
+      openModal({
+        title: 'Новый файл',
+        showHint: true,
+        defaultValue: Object.keys(files).length === 0 ? 'index.html' : 'main.py',
+        confirmText: 'Создать',
+        onConfirm: (name) => {
+          if (!name) return;
+          if (name in files) {
+            logConsole('warn', `Файл "${name}" уже существует.`);
+            openFile(name);
+            return;
+          }
+          files[name] = '';
+          saveFiles();
+          openFile(name);
+          logConsole('info', `Создан файл: ${name}`);
+        }
+      });
+    }
+
+    function promptRenameFile(oldName) {
+      openModal({
+        title: 'Переименовать файл',
+        showHint: false,
+        defaultValue: oldName,
+        confirmText: 'Сохранить',
+        onConfirm: (newName) => {
+          if (!newName || newName === oldName) return;
+          if (newName in files) {
+            logConsole('warn', `Файл "${newName}" уже существует.`);
+            return;
+          }
+          files[newName] = files[oldName];
+          delete files[oldName];
+          openTabs = openTabs.map((t) => (t === oldName ? newName : t));
+          if (activeFile === oldName) activeFile = newName;
+          saveFiles();
+          renderExplorer();
+          renderTabs();
+          if (activeFile === newName) openFile(newName);
+          logConsole('info', `Переименован: ${oldName} → ${newName}`);
+        }
+      });
+    }
+
+    function promptDeleteFile(name) {
+      openModal({
+        title: 'Удалить файл',
+        desc: `Удалить "${name}"? Это действие нельзя отменить.`,
+        showInput: false,
+        confirmText: 'Удалить',
+        onConfirm: () => {
+          delete files[name];
+          closeTab(name);
+          saveFiles();
+          renderExplorer();
+          renderTabs();
+          updateEmptyState();
+          logConsole('info', `Удалён файл: ${name}`);
+        }
+      });
+    }
+
+    function downloadCurrentFile() {
+      if (!activeFile) {
+        logConsole('warn', 'Нет открытого файла для скачивания.');
+        return;
+      }
+      const blob = new Blob([files[activeFile] || ''], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = activeFile;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      logConsole('info', `Скачан файл: ${activeFile}`);
+    }
+
+    async function downloadProjectZip() {
+      const names = Object.keys(files);
+      if (names.length === 0) {
+        logConsole('warn', 'В проекте нет файлов для архивации.');
+        return;
+      }
+      if (typeof JSZip === 'undefined') {
+        logConsole('error', 'Библиотека JSZip не загружена.');
+        return;
+      }
+      try {
+        const zip = new JSZip();
+        names.forEach((name) => zip.file(name, files[name] || ''));
+        const content = await zip.generateAsync({ type: 'blob' });
+        const url = URL.createObjectURL(content);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'mini-vscode-project.zip';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        logConsole('info', 'Проект скачан как mini-vscode-project.zip');
+      } catch (e) {
+        logConsole('error', 'Ошибка создания ZIP: ' + e.message);
+      }
+    }
+
+    // Simple Markdown to HTML renderer for Live Preview
+    function renderMarkdownToHtml(md) {
+      let html = escapeHtml(md || '');
+      // Code blocks ```lang ... ```
+      html = html.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code.trim()}</code></pre>`);
+      // Inline code
+      html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+      // Headings
+      html = html.replace(/^### (.*)$/gm, '<h3>$1</h3>');
+      html = html.replace(/^## (.*)$/gm, '<h2>$1</h2>');
+      html = html.replace(/^# (.*)$/gm, '<h1>$1</h1>');
+      // Bold & Italic
+      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      // Links
+      html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      // Unordered list items
+      html = html.replace(/^\s*[-*] (.*)$/gm, '<li>$1</li>');
+      html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+      // Paragraphs / line breaks
+      html = html.replace(/\n{2,}/g, '<br/><br/>');
+      return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { margin: 0; padding: 24px 28px; background: #1e1e1e; color: #d4d4d4; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.6; font-size: 14px; }
+    h1, h2, h3 { color: #ffffff; border-bottom: 1px solid #3c3c3c; padding-bottom: 4px; margin-top: 18px; }
+    code { background: #2d2d2d; color: #38bdf8; padding: 2px 5px; border-radius: 4px; font-family: Consolas, monospace; font-size: 13px; }
+    pre { background: #141414; border: 1px solid #3c3c3c; border-radius: 6px; padding: 12px; overflow-x: auto; }
+    pre code { background: transparent; padding: 0; color: #e2e8f0; }
+    a { color: #38bdf8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    ul { padding-left: 20px; }
+    li { margin: 4px 0; }
+  </style>
+</head>
+<body>${html}</body>
+</html>`;
+    }
+
+    // Build preview HTML combining linked CSS/JS files, or showing MD/SVG/info panel
+    function buildPreviewHtml() {
+      // 0. If project has no files at all -> show simple "Файлы не найдены" message
+      if (Object.keys(files).length === 0) {
+        return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #1e1e1e;
+      color: #858585;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>Файлы не найдены</body>
+</html>`;
+      }
+
+      // 1. If active file is Markdown -> render Markdown preview
+      if (activeFile && /\.(md|markdown)$/i.test(activeFile)) {
+        return renderMarkdownToHtml(files[activeFile] || '');
+      }
+
+      // 2. If active file is SVG -> render vector graphic preview
+      if (activeFile && /\.svg$/i.test(activeFile)) {
+        return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background-color: #1e1e1e;
+      background-image: linear-gradient(45deg, #2a2a2a 25%, transparent 25%), linear-gradient(-45deg, #2a2a2a 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2a2a2a 75%), linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+      padding: 20px;
+    }
+    svg { max-width: 100%; max-height: 90vh; }
+  </style>
+</head>
+<body>${files[activeFile] || ''}</body>
+</html>`;
+      }
+
+      // 3. Find HTML entry (active HTML file, or index.html, or first .html in project)
+      const isActiveBackend = activeFile && !/\.(html?|css|js|mjs|md|markdown|svg)$/i.test(activeFile);
+      const htmlEntry = !isActiveBackend
+        ? (activeFile && /\.html?$/i.test(activeFile)
+            ? [activeFile, files[activeFile]]
+            : (files['index.html'] !== undefined
+                ? ['index.html', files['index.html']]
+                : Object.entries(files).find(([k]) => /\.html?$/i.test(k))))
+        : null;
+
+      if (isActiveBackend) {
+        const info = getModeAndLabel(activeFile);
+        return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: #1e1e1e; color: #cccccc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      text-align: center; padding: 24px;
+    }
+    .box {
+      max-width: 360px; border: 1px solid #3c3c3c; border-radius: 10px; padding: 24px; background: #252526;
+    }
+    .badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      color: #fff; background: ${info.color}; margin-bottom: 12px;
+    }
+    h2 { margin: 0 0 8px; font-size: 15px; color: #ffffff; word-break: break-word; }
+    p { margin: 0; font-size: 12px; color: #9ca3af; line-height: 1.55; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="badge">${info.label}</div>
+    <h2>${escapeHtml(activeFile)}</h2>
+    <p>Файл сохранён с подсветкой синтаксиса <strong>${info.label}</strong>. Встроенный Live Preview в браузере работает для HTML, CSS, JS, Markdown и SVG. Вы можете скачать этот файл отдельно или весь проект в ZIP для локального запуска.</p>
+  </div>
+</body>
+</html>`;
+      }
+
+      if (!htmlEntry) {
+        return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #1e1e1e;
+      color: #cccccc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      text-align: center;
+      padding: 24px;
+    }
+    .box {
+      max-width: 340px;
+      border: 1px dashed #3c3c3c;
+      border-radius: 10px;
+      padding: 24px;
+      background: #252526;
+    }
+    h2 { margin: 0 0 8px; font-size: 15px; color: #ffffff; }
+    p { margin: 0; font-size: 12px; color: #9ca3af; line-height: 1.5; }
+    code { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>HTML-файл не найден</h2>
+    <p>Создайте <code>index.html</code> или любой другой <code>.html</code> файл и нажмите «Запустить».</p>
+  </div>
+</body>
+</html>`;
+      }
+
+      let html = htmlEntry[1] || '';
+
+      // Inject console interceptor
+      const interceptor = `<script>
+        (function(){
+          function send(type, args){
+            try {
+              const text = args.map(a => {
+                if (typeof a === 'object') {
+                  try { return JSON.stringify(a); } catch(_) { return String(a); }
+                }
+                return String(a);
+              }).join(' ');
+              parent.postMessage({ source: 'mini-vscode-preview', type, text }, '*');
+            } catch(_) {}
+          }
+          ['log','warn','error','info'].forEach(fn => {
+            const orig = console[fn];
+            console[fn] = function(...args){
+              send(fn, args);
+              if (orig) orig.apply(console, args);
+            };
+          });
+          window.addEventListener('error', (e) => {
+            send('error', [e.message + (e.lineno ? ' (строка ' + e.lineno + ')' : '')]);
+          });
+        })();
+      <\/script>`;
+
+      // Replace local CSS links with inline <style>
+      html = html.replace(/<link[^>]*href=["']([^"']+)["'][^>]*>/gi, (match, href) => {
+        const clean = href.replace(/^\.\//, '');
+        if (files[clean] !== undefined) {
+          return `<style>/* ${clean} */\n${files[clean]}\n</style>`;
+        }
+        return match;
+      });
+
+      // Replace local JS script tags with inline <script>
+      html = html.replace(/<script[^>]*src=["']([^"']+)["'][^>]*><\/script>/gi, (match, src) => {
+        const clean = src.replace(/^\.\//, '');
+        if (files[clean] !== undefined) {
+          return `<script>/* ${clean} */\n${files[clean]}\n<\/script>`;
+        }
+        return match;
+      });
+
+      if (/<head[^>]*>/i.test(html)) {
+        html = html.replace(/<head[^>]*>/i, (m) => m + '\n' + interceptor);
+      } else {
+        html = interceptor + html;
+      }
+
+      return html;
+    }
+
+    function runPreview() {
+      previewFrame.classList.remove('preview-flash');
+      void previewFrame.offsetWidth;
+      previewFrame.classList.add('preview-flash');
+      previewFrame.srcdoc = buildPreviewHtml();
+      logConsole('info', 'Предпросмотр обновлён.');
+    }
+
+    // Console logging
+    function logConsole(type, text) {
+      consoleMessages++;
+      consoleCount.textContent = consoleMessages;
+      const line = document.createElement('div');
+      const time = new Date().toLocaleTimeString('ru-RU', { hour12: false });
+      const colors = {
+        log: 'text-[#e0e0e0]',
+        info: 'text-[#38bdf8]',
+        warn: 'text-[#fbbf24]',
+        error: 'text-[#f87171]'
+      };
+      line.className = `console-line ${colors[type] || colors.log} border-b border-[#252526] pb-0.5 break-words`;
+      line.textContent = `[${time}] ${text}`;
+      consoleOutput.appendChild(line);
+      consoleOutput.scrollTop = consoleOutput.scrollHeight;
+    }
+
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.source === 'mini-vscode-preview') {
+        logConsole(e.data.type, e.data.text);
+      }
+    });
+
+    // View mode switching
+    document.querySelectorAll('.view-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.mode;
+        document.querySelectorAll('.view-mode-btn').forEach((b) => {
+          b.className = 'view-mode-btn px-2 py-0.5 rounded text-xs text-[#cccccc] hover:text-white';
+        });
+        btn.className = 'view-mode-btn px-2 py-0.5 rounded text-xs bg-[#007acc] text-white';
+
+        if (mode === 'split') {
+          editorPane.classList.remove('hidden');
+          previewPane.classList.remove('hidden');
+          resizer.classList.remove('hidden');
+          previewPane.style.width = '45%';
+        } else if (mode === 'code') {
+          editorPane.classList.remove('hidden');
+          previewPane.classList.add('hidden');
+          resizer.classList.add('hidden');
+        } else if (mode === 'preview') {
+          editorPane.classList.add('hidden');
+          previewPane.classList.remove('hidden');
+          resizer.classList.add('hidden');
+          previewPane.style.width = '100%';
+        }
+        setTimeout(() => editor.refresh(), 50);
+      });
+    });
+
+    // Resizer logic
+    let isResizing = false;
+    resizer.addEventListener('mousedown', () => {
+      isResizing = true;
+      resizer.classList.add('active');
+      previewFrame.style.pointerEvents = 'none';
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!isResizing) return;
+      const splitRect = document.getElementById('workspaceSplit').getBoundingClientRect();
+      const newPreviewWidth = splitRect.right - e.clientX;
+      const clamped = Math.max(180, Math.min(splitRect.width - 200, newPreviewWidth));
+      previewPane.style.width = `${clamped}px`;
+    });
+    window.addEventListener('mouseup', () => {
+      if (!isResizing) return;
+      isResizing = false;
+      resizer.classList.remove('active');
+      previewFrame.style.pointerEvents = 'auto';
+      editor.refresh();
+    });
+
+    // Utility
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // Wire up buttons
+    document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
+      sidebar.classList.toggle('collapsed');
+      setTimeout(() => editor.refresh(), 230);
+    });
+    document.getElementById('newFileBtn').addEventListener('click', promptNewFile);
+    document.getElementById('emptyEditorNewFileBtn').addEventListener('click', promptNewFile);
+    document.getElementById('downloadCurrentSideBtn').addEventListener('click', downloadCurrentFile);
+    document.getElementById('downloadZipSideBtn').addEventListener('click', downloadProjectZip);
+    document.getElementById('runBtn').addEventListener('click', runPreview);
+    document.getElementById('refreshPreviewBtn').addEventListener('click', runPreview);
+    document.getElementById('clearPreviewBtn').addEventListener('click', () => { previewFrame.srcdoc = ''; });
+    document.getElementById('clearConsoleBtn').addEventListener('click', () => {
+      consoleOutput.innerHTML = '';
+      consoleMessages = 0;
+      consoleCount.textContent = '0';
+    });
+    toggleConsoleBtn.addEventListener('click', () => {
+      consoleCollapsed = !consoleCollapsed;
+      consolePanel.style.height = consoleCollapsed ? '32px' : '165px';
+      consoleOutput.classList.toggle('hidden', consoleCollapsed);
+      toggleConsoleBtn.textContent = consoleCollapsed ? 'Развернуть' : 'Свернуть';
+      setTimeout(() => editor.refresh(), 230);
+    });
+
+    // Init app
+    if (activeFile) {
+      openFile(activeFile);
+    } else {
+      renderExplorer();
+      renderTabs();
+      updateEmptyState();
+    }
+    runPreview();
+  </script>
+</body>
+</html>
